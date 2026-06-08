@@ -1,0 +1,26 @@
+{
+  "model_type": "xgboost_regressor",
+  "target": "actual_seconds",
+  "features": [
+    "route_code",
+    "from_code",
+    "to_code",
+    "hour_of_day",
+    "day_of_week",
+    "is_peak_int",
+    "is_morning_peak",
+    "is_evening_peak",
+    "is_weekend",
+    "is_weekday_peak",
+    "distance_km",
+    "avg_speed_mps",
+    "speed_ratio",
+    "congestion_index",
+    "hour_sin",
+    "hour_cos",
+    "day_sin",
+    "day_cos"
+  ],
+  "n_features": 18,
+  "best_iteration": 298
+}

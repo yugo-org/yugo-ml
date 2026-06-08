@@ -18,8 +18,8 @@ import sys
 sys.path.append(str(Path(__file__).parent.parent))
 
 from core.eta_predictor import EtaPredictor
-from core.journey_ranker import JourneyRanker, journey_ranker
-from core import eta_predictor
+from core.journey_ranker import JourneyRanker
+from api.routers import eta, rank
 from api.schemas import HealthResponse
 from config.settings import settings
 
@@ -80,8 +80,8 @@ app.add_middleware(
 )
 
 # Routers
-app.include_router(eta_predictor.router)
-app.include_router(journey_ranker.router)
+app.include_router(eta.router)
+app.include_router(rank.router)
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Health"])

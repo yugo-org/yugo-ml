@@ -11,7 +11,7 @@ Two models:
 ## Project Structure
 
 ```
-yugo-ml-service/
+yugo-ml/
 ├── data/               ← CSV exports from DB (gitignored)
 ├── models/             ← Trained model files (gitignored)
 ├── plots/              ← Generated visualisation PNGs (gitignored)

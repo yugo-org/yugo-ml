@@ -1,0 +1,23 @@
+{
+  "model_type": "lightgbm_binary_classifier",
+  "objective": "pairwise_ranking",
+  "journey_features": [
+    "total_time_sec",
+    "num_transfers",
+    "total_walk_meters",
+    "total_fare_npr",
+    "confidence_tier",
+    "departure_wait_sec",
+    "num_legs"
+  ],
+  "pair_features": [
+    "diff_total_time_sec",
+    "diff_num_transfers",
+    "diff_total_walk_meters",
+    "diff_total_fare_npr",
+    "diff_confidence_tier",
+    "diff_departure_wait_sec",
+    "diff_num_legs"
+  ],
+  "n_estimators": 150
+}
