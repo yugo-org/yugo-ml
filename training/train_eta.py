@@ -546,7 +546,6 @@ def main():
     X_train, X_test, y_train, y_test = train_test_split(
         X, y, test_size=0.2, random_state=42
     )
-    df_test_full = df.iloc[X_test.index] if hasattr(X_test, 'index') else df.iloc[-len(X_test):]
 
     print(f"\nTrain: {len(X_train)} | Test: {len(X_test)}")
 

@@ -1,5 +1,7 @@
 """
 Synthetic data generator for yugo-ml-service.
+Uses REAL route/stop UUIDs from external-resources/yatayat/seed_manifest.json
+so the trained model applies to actual Kathmandu routes.
 
 Use this ONLY for development and testing before field trial data exists.
 Replace with real exported CSVs after field trial.
@@ -11,176 +13,174 @@ Usage:
 import pandas as pd
 import numpy as np
 import json
+import math
 import uuid
+import pickle
 from pathlib import Path
 import sys
 
 sys.path.append(str(Path(__file__).parent.parent))
 from config.settings import settings
 
+MANIFEST_PATH = Path(__file__).parent.parent.parent / \
+    "external-resources/yatayat/seed_manifest.json"
 
-def generate_segment_observations(n_samples: int = 500) -> pd.DataFrame:
-    """
-    Generate synthetic route_segment_observations data.
-    Simulates realistic Kathmandu Valley traffic patterns.
-    """
-    np.random.seed(42)
 
-    # Simulate 5 routes, 8 stops each = 35 segments
-    route_ids = [str(uuid.uuid4()) for _ in range(5)]
-    stop_ids  = [str(uuid.uuid4()) for _ in range(20)]
+def haversine_km(lat1, lon1, lat2, lon2):
+    R = 6371.0
+    dlat = math.radians(lat2 - lat1)
+    dlon = math.radians(lon2 - lon1)
+    a = math.sin(dlat/2)**2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlon/2)**2
+    return R * 2 * math.asin(math.sqrt(a))
 
-    # Build route-stop segments (each route has 7 consecutive segments)
+
+def load_segments_from_manifest():
+    with open(MANIFEST_PATH) as f:
+        manifest = json.load(f)
+
     segments = []
-    for route_id in route_ids:
-        route_stops = np.random.choice(stop_ids, size=8, replace=False)
-        for i in range(len(route_stops) - 1):
+    for route in manifest["routes"]:
+        stops = route["stops"]
+        for i in range(len(stops) - 1):
+            a = stops[i]
+            b = stops[i + 1]
+            dist = haversine_km(a["lat"], a["lon"], b["lat"], b["lon"])
+            if dist < 0.05:
+                dist = 0.3
             segments.append({
-                'route_id':    route_id,
-                'from_stop_id': route_stops[i],
-                'to_stop_id':   route_stops[i + 1],
-                'base_distance_km': np.random.uniform(0.5, 4.0)
+                "route_id":         route["uuid"],
+                "route_code":       route["code"],
+                "from_stop_id":     a["uuid"],
+                "to_stop_id":       b["uuid"],
+                "from_stop_name":   a["name"],
+                "to_stop_name":     b["name"],
+                "base_distance_km": dist,
             })
+    return segments
+
+
+def generate_segment_observations(n_samples: int = 2000) -> pd.DataFrame:
+    np.random.seed(42)
+    segments = load_segments_from_manifest()
+    print(f"Loaded {len(segments)} real segments from "
+          f"{len(set(s['route_id'] for s in segments))} routes")
 
     rows = []
     for _ in range(n_samples):
-        segment = segments[np.random.randint(len(segments))]
+        seg = segments[np.random.randint(len(segments))]
 
-        hour       = np.random.randint(6, 22)
+        hour        = np.random.randint(6, 22)
         day_of_week = np.random.randint(0, 7)
-        is_peak    = (7 <= hour <= 10) or (17 <= hour <= 20)
-        is_weekend = day_of_week >= 5
+        is_peak     = (7 <= hour <= 10) or (17 <= hour <= 20)
+        is_weekend  = day_of_week >= 5
 
-        # Realistic travel time model with Kathmandu-like patterns
-        base_time = segment['base_distance_km'] / 15.0 * 3600  # base at 15km/h
+        base_time = seg["base_distance_km"] / 15.0 * 3600
 
-        # Peak hour multiplier
         if is_peak and not is_weekend:
             multiplier = np.random.uniform(1.5, 2.5)
         elif is_weekend:
             multiplier = np.random.uniform(0.8, 1.2)
-        elif 22 <= hour or hour <= 6:
+        elif hour >= 22 or hour <= 6:
             multiplier = np.random.uniform(0.6, 0.9)
         else:
             multiplier = np.random.uniform(1.0, 1.4)
 
-        actual_seconds = int(base_time * multiplier + np.random.normal(0, 60))
+        actual_seconds = int(base_time * multiplier + np.random.normal(0, 45))
         actual_seconds = max(60, actual_seconds)
 
-        avg_speed_mps = (segment['base_distance_km'] * 1000) / actual_seconds
+        avg_speed_mps = (seg["base_distance_km"] * 1000) / actual_seconds
 
         rows.append({
-            'route_id':       segment['route_id'],
-            'from_stop_id':   segment['from_stop_id'],
-            'to_stop_id':     segment['to_stop_id'],
-            'observed_at':    pd.Timestamp('2026-06-01') + pd.Timedelta(
-                                  hours=np.random.randint(0, 24 * 30)
+            "route_id":       seg["route_id"],
+            "from_stop_id":   seg["from_stop_id"],
+            "to_stop_id":     seg["to_stop_id"],
+            "observed_at":    pd.Timestamp("2026-01-01") + pd.Timedelta(
+                                  hours=int(np.random.randint(0, 24 * 180))
                               ),
-            'hour_of_day':    hour,
-            'day_of_week':    day_of_week,
-            'is_peak':        is_peak,
-            'distance_km':    segment['base_distance_km'],
-            'actual_seconds': actual_seconds,
-            'avg_speed_mps':  round(avg_speed_mps, 2),
-            'source':         'GPS_TRACKER'
+            "hour_of_day":    hour,
+            "day_of_week":    day_of_week,
+            "is_peak":        int(is_peak),
+            "distance_km":    seg["base_distance_km"],
+            "actual_seconds": actual_seconds,
+            "avg_speed_mps":  round(avg_speed_mps, 4),
+            "source":         "SYNTHETIC",
         })
 
     df = pd.DataFrame(rows)
+    df.to_csv(settings.data_path / "segment_observations.csv", index=False)
 
-    # Save segment IDs for use in preference log generation
-    df.to_csv(settings.data_path / 'segment_observations.csv', index=False)
-
-    # Also save route/stop mappings for synthetic preference data
+    # Save mapping for ranker training
     mapping = {
-        'route_ids': route_ids,
-        'stop_ids':  stop_ids,
-        'segments':  segments
+        "route_ids": list({s["route_id"] for s in segments}),
+        "stop_ids":  list({s["from_stop_id"] for s in segments} |
+                         {s["to_stop_id"]   for s in segments}),
+        "segments":  segments,
     }
-    import pickle
-    with open(settings.data_path / 'synthetic_mapping.pkl', 'wb') as f:
+    with open(settings.data_path / "synthetic_mapping.pkl", "wb") as f:
         pickle.dump(mapping, f)
 
-    print(f"Generated {len(df)} segment observations")
-    print(f"Saved to: {settings.data_path / 'segment_observations.csv'}")
+    print(f"Generated {len(df)} segment observations → {settings.data_path / 'segment_observations.csv'}")
     return df
 
 
-def generate_preference_logs(n_sessions: int = 80) -> pd.DataFrame:
-    """
-    Generate synthetic journey_preference_logs data.
-    Simulates user study where participants choose between journeys.
-    """
+def generate_preference_logs(n_sessions: int = 100) -> pd.DataFrame:
     np.random.seed(123)
-
     rows = []
 
     for _ in range(n_sessions):
-        # Generate 2-3 candidate journeys
         n_journeys = np.random.choice([2, 3], p=[0.6, 0.4])
 
         journeys = []
         for _ in range(n_journeys):
             j = {
-                'totalTimeSeconds':    int(np.random.uniform(600, 4200)),
-                'numTransfers':        int(np.random.choice([0, 1, 2], p=[0.4, 0.45, 0.15])),
-                'totalWalkMeters':     float(np.random.choice(
-                                           [0, 150, 300, 500],
-                                           p=[0.3, 0.3, 0.25, 0.15]
-                                       )),
-                'totalFareNpr':        int(np.random.uniform(20, 80)),
-                'confidenceTier':      int(np.random.choice([1, 2, 3], p=[0.3, 0.5, 0.2])),
-                'departureWaitSeconds': int(np.random.uniform(60, 600)),
-                'numLegs':             int(np.random.uniform(1, 5))
+                "totalTimeSeconds":     int(np.random.uniform(600, 4200)),
+                "numTransfers":         int(np.random.choice([0, 1, 2], p=[0.4, 0.45, 0.15])),
+                "totalWalkMeters":      float(np.random.choice([0, 150, 300, 500], p=[0.3, 0.3, 0.25, 0.15])),
+                "totalFareNpr":         int(np.random.uniform(20, 80)),
+                "confidenceTier":       int(np.random.choice([1, 2, 3], p=[0.3, 0.5, 0.2])),
+                "departureWaitSeconds": int(np.random.uniform(60, 600)),
+                "numLegs":              int(np.random.uniform(1, 5)),
             }
             journeys.append(j)
 
-        # Simulate user preference:
-        # Users prefer fewer transfers > shorter time > less walking
-        # (This is what the model should learn)
-        def preference_score(j):
+        def score(j):
             return (
-                -2.0 * j['numTransfers']
-                - 0.001 * j['totalTimeSeconds']
-                - 0.003 * j['totalWalkMeters']
-                + np.random.normal(0, 0.3)  # noise — not purely rational
+                -2.0 * j["numTransfers"]
+                - 0.001 * j["totalTimeSeconds"]
+                - 0.003 * j["totalWalkMeters"]
+                + np.random.normal(0, 0.3)
             )
 
-        scores = [preference_score(j) for j in journeys]
-        chosen_idx = int(np.argmax(scores))
+        chosen_idx = int(np.argmax([score(j) for j in journeys]))
 
         rows.append({
-            'session_id':    str(uuid.uuid4()),
-            'user_id':       str(uuid.uuid4()),
-            'logged_at':     pd.Timestamp('2026-06-10') + pd.Timedelta(
-                                 hours=np.random.randint(0, 24 * 4)
+            "session_id":    str(uuid.uuid4()),
+            "user_id":       str(uuid.uuid4()),
+            "logged_at":     pd.Timestamp("2026-01-01") + pd.Timedelta(
+                                 hours=int(np.random.randint(0, 24 * 180))
                              ),
-            'chosen_index':  chosen_idx,
-            'journeys_json': json.dumps(journeys)
+            "chosen_index":  chosen_idx,
+            "journeys_json": json.dumps(journeys),
         })
 
     df = pd.DataFrame(rows)
-    df.to_csv(settings.data_path / 'preference_logs.csv', index=False)
-
-    print(f"Generated {len(df)} preference log sessions")
-    print(f"Saved to: {settings.data_path / 'preference_logs.csv'}")
+    df.to_csv(settings.data_path / "preference_logs.csv", index=False)
+    print(f"Generated {len(df)} preference sessions → {settings.data_path / 'preference_logs.csv'}")
     return df
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     Path(settings.data_dir).mkdir(exist_ok=True)
 
-    print("=" * 50)
-    print("Generating synthetic data for development...")
-    print("Replace these CSVs with real field trial data.")
-    print("=" * 50)
+    print("=" * 55)
+    print("Generating synthetic data using REAL Kathmandu routes...")
+    print("Replace CSVs with real field trial data after pilot.")
+    print("=" * 55)
 
-    df_obs  = generate_segment_observations(n_samples=600)
+    df_obs  = generate_segment_observations(n_samples=2000)
     df_pref = generate_preference_logs(n_sessions=100)
 
     print("\nSegment observations summary:")
-    print(df_obs[['hour_of_day', 'distance_km', 'actual_seconds',
-                   'avg_speed_mps']].describe().round(2))
-
+    print(df_obs[["hour_of_day", "distance_km", "actual_seconds", "avg_speed_mps"]].describe().round(2))
     print("\nPreference logs summary:")
-    print(f"Sessions: {len(df_pref)}")
-    print(f"Chosen index distribution:\n{df_pref['chosen_index'].value_counts()}")
+    print(f"Sessions: {len(df_pref)}, chosen distribution:\n{df_pref['chosen_index'].value_counts()}")
