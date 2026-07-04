@@ -162,8 +162,10 @@ FEATURES = [
     'hour_of_day', 'day_of_week',
     'is_peak_int', 'is_morning_peak', 'is_evening_peak',
     'is_weekend', 'is_weekday_peak',
-    'distance_km', 'avg_speed_mps',
-    'speed_ratio', 'congestion_index',
+    'distance_km',
+    # NOTE: avg_speed_mps / speed_ratio / congestion_index removed — they derive from
+    # actual_seconds (the target), so they leak at train time and collapse to a constant
+    # at inference (speed is unknown then). Dropping them makes the reported accuracy honest.
     'hour_sin', 'hour_cos', 'day_sin', 'day_cos',
 ]
 
