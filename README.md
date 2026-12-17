@@ -9,7 +9,7 @@ ETA prediction and journey ranking for the Yugo transit platform.
 ![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
 ![License](https://img.shields.io/badge/License-MIT-green)
 
-A small FastAPI service that predicts travel time for a route segment and ranks candidate journeys. In Yugo, [yugo-routing](https://github.com/yugo-org/yugo-routing) calls it through a Feign client.
+A small FastAPI service that predicts travel time for a route segment and ranks candidate journeys. In Yugo, [yugo-journey-planner](https://github.com/yugo-org/yugo-journey-planner) calls it through a Feign client.
 
 ```mermaid
 flowchart LR
