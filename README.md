@@ -1,180 +1,109 @@
-# yugo-ml-service
+# yugo-ml
 
-ML inference service for Yugo smart mobility platform.
+ETA prediction and journey ranking for the Yugo transit platform.
 
-Two models:
-- **ETA Predictor** (XGBoost): predicts segment travel time per hour/day/speed
-- **Journey Ranker** (LightGBM): ranks candidate journeys from user preferences
+![Python](https://img.shields.io/badge/Python-3.11-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-0.111-009688?logo=fastapi&logoColor=white)
+![XGBoost](https://img.shields.io/badge/XGBoost-2.0-EB5E28)
+![LightGBM](https://img.shields.io/badge/LightGBM-4.3-9ACD32)
+![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT-green)
 
----
+A small FastAPI service that predicts travel time for a route segment and ranks candidate journeys. In Yugo, [yugo-journey-planner](https://github.com/yugo-org/yugo-journey-planner) calls it through a Feign client.
 
-## Project Structure
-
-```
-yugo-ml/
-├── data/               ← CSV exports from DB (gitignored)
-├── models/             ← Trained model files (gitignored)
-├── plots/              ← Generated visualisation PNGs (gitignored)
-├── training/
-│   ├── generate_sample_data.py   ← Dev only: synthetic data
-│   ├── train_eta.py              ← Train XGBoost ETA model
-│   ├── train_ranker.py           ← Train LightGBM ranker
-│   └── evaluate.py               ← Final report numbers
-├── core/
-│   ├── eta_predictor.py          ← Inference wrapper for ETA
-│   └── journey_ranker.py         ← Inference wrapper for ranker
-├── api/
-│   ├── main.py                   ← FastAPI application
-│   ├── schemas.py                ← Request/response models
-│   └── routers/
-│       ├── eta.py                ← /predict/eta
-│       └── rank.py               ← /predict/rank
-├── config/
-│   └── settings.py               ← All config via .env
-└── tests/
-    └── test_models.py            ← Unit + integration tests
+```mermaid
+flowchart LR
+    R[yugo-routing] -->|POST /predict/eta| API[yugo-ml API]
+    R -->|POST /predict/rank| API
+    API --> E[XGBoost ETA model]
+    API --> K[LightGBM ranker]
+    D[(data/*.csv)] -->|training scripts| M[(models/)]
+    M --> E
+    M --> K
 ```
 
----
+## Features
 
-## Setup
+- Segment ETA from route, stops, hour, day, peak flag and distance. Unseen segments return a distance-based estimate with `is_confident: false`.
+- Journey ranking by pairwise comparison, with a cost-function fallback when the model is not loaded.
+- Training, evaluation and plotting scripts.
+- Trained model files are committed, so the service starts without a training run.
+
+## Tech stack
+
+Python 3.11, FastAPI, Pydantic, XGBoost, LightGBM, scikit-learn, pandas, matplotlib, pytest.
+
+## Getting started
 
 ```bash
-# 1. Clone and enter directory
-cd yugo-ml-service
-
-# 2. Create virtual environment
-python -m venv venv
-source venv/bin/activate        # Linux/Mac
-venv\Scripts\activate           # Windows
-
-# 3. Install dependencies
+git clone https://github.com/yugo-org/yugo-ml.git
+cd yugo-ml
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-
-# 4. Copy env file
 cp .env.example .env
-# Edit .env with your DB credentials
+python api/main.py          # http://localhost:8088/docs
 ```
 
----
-
-## Development Workflow (Before Field Trial)
+With Docker:
 
 ```bash
-# Generate synthetic data to test the pipeline
-python training/generate_sample_data.py
+docker build -t yugo-ml .
+docker run -p 8088:8088 yugo-ml
+```
 
-# Train ETA model on synthetic data
-python training/train_eta.py
+### Configuration
 
-# Train ranker on synthetic data
-python training/train_ranker.py
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `8088` | Port used by `python api/main.py` |
+| `MODELS_DIR` | `models` | Model files |
+| `DATA_DIR` | `data` | Training CSVs |
+| `LOG_LEVEL` | `INFO` | Log level |
+| `RANKER_MIN_SAMPLES` | `100` | Warn below this many preference sessions |
 
-# Run evaluation report
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/health` | Status and which models are loaded |
+| POST | `/predict/eta` | Travel time for one segment (503 if no model) |
+| POST | `/predict/rank` | Scores and ranked order for candidate journeys |
+
+Request and response details are in [INTEGRATION.md](INTEGRATION.md).
+
+## Training
+
+```bash
+python training/train_eta.py       # reads data/segment_observations.csv
+python training/train_ranker.py    # reads data/preference_logs.csv
 python training/evaluate.py
-
-# Start the API
-python api/main.py
-# Open: http://localhost:8088/docs
-```
-
----
-
-## Production Workflow (After Field Trial)
-
-```bash
-# 1. Export real data from PostgreSQL
-psql -U yugo -d yugo \
-  -c "\COPY route_segment_observations TO 'data/segment_observations.csv' WITH CSV HEADER"
-
-psql -U yugo -d yugo \
-  -c "\COPY journey_preference_logs TO 'data/preference_logs.csv' WITH CSV HEADER"
-
-# 2. Train models
-python training/train_eta.py
-python training/train_ranker.py
-
-# 3. Run evaluation — copy these numbers into your report
-python training/evaluate.py
-
-# 4. Start service
-python api/main.py
-```
-
----
-
-## API Endpoints
-
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| GET | `/health` | Service health + model load status |
-| POST | `/predict/eta` | Predict segment travel time |
-| POST | `/predict/rank` | Rank candidate journeys |
-
-Full docs at: `http://localhost:8088/docs`
-
----
-
-## Running Tests
-
-```bash
 pytest tests/ -v
 ```
 
-Tests run without trained models using fallback behaviour.
+About the data and models:
 
----
+- `segment_observations.csv` holds segment travel times map-matched from GPX bus traces.
+- `preference_logs.csv` is synthetic. It is not a user study.
+- `training/generate_sample_data.py` **overwrites both CSVs** with synthetic data. It also needs a route manifest that is not part of this repository.
+- The committed ETA model predates the current feature list in `train_eta.py`. Retrain before quoting accuracy figures.
 
-## Docker
+## Project layout
 
-```bash
-# Build
-docker build -t yugo-ml-service .
-
-# Run
-docker run -p 8088:8088 \
-  -v $(pwd)/models:/app/models \
-  -v $(pwd)/data:/app/data \
-  yugo-ml-service
+```
+api/        FastAPI app, routers, schemas
+core/       model inference wrappers
+config/     settings
+training/   data generation, training, evaluation
+models/     trained model files
+data/       training CSVs
+tests/      pytest suite
 ```
 
----
+## Part of Yugo
 
-## Integration with yugo-routing (Spring Boot)
+A smart public transit platform for Kathmandu. See [yugo-org](https://github.com/yugo-org).
 
-`yugo-routing` calls this service via Feign:
+## License
 
-```java
-@FeignClient(name = "yugo-ml-service")
-public interface MlServiceClient {
-    @GetMapping("/health")
-    ResponseEntity<Void> healthCheck();
-
-    @PostMapping("/predict/eta")
-    MlEtaResponse predictEta(@RequestBody MlEtaRequest request);
-
-    @PostMapping("/predict/rank")
-    RankResponse rankJourneys(@RequestBody RankRequest request);
-}
-```
-
-`yugo-routing` falls back to cost function automatically if this service is down.
-
----
-
-## Plots Generated
-
-After training, check the `plots/` directory:
-
-| File | What it shows |
-|------|---------------|
-| `eta_feature_importance.png` | Which features drive ETA accuracy |
-| `eta_prediction_quality.png` | Predicted vs actual, error distribution |
-| `eta_hourly_mae.png` | MAE by hour of day (peak vs off-peak) |
-| `eta_learning_curve.png` | XGBoost convergence |
-| `eta_error_by_distance.png` | Does model struggle on longer segments? |
-| `ranker_feature_importance.png` | What commuters actually care about |
-| `ranker_vs_cost_function.png` | ML vs cost function accuracy comparison |
-| `ranker_preference_patterns.png` | Empirical user preference analysis |
-| `ranker_roc_confusion.png` | ROC curve and confusion matrix |
-| `evaluation_summary.png` | Final summary for report |
+[MIT](LICENSE)
