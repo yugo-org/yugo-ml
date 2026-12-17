@@ -22,6 +22,8 @@ flowchart LR
     M --> K
 ```
 
+[Yugo overview](https://github.com/yugo-org) · [Architecture](https://github.com/yugo-org#architecture) · [Run the platform](https://github.com/yugo-org/yugo-infra)
+
 ## Features
 
 - Segment ETA from route, stops, hour, day, peak flag and distance. Unseen segments return a distance-based estimate with `is_confident: false`.
